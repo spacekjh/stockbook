@@ -202,7 +202,7 @@ export default function StockPage(props) {
   });
 
   return (
-    <div style={{ minHeight:"100vh", background:"#e8edf2", fontFamily:"'Noto Sans KR','Apple SD Gothic Neo',sans-serif" }}>
+    <div style={{ minHeight:"100vh", background:"#ffffff", fontFamily:"'Noto Sans KR','Apple SD Gothic Neo',sans-serif" }}>
       <style>{"*{box-sizing:border-box;} tr:hover{background:#eff6ff !important;}"}</style>
 
       {/* 헤더 */}
@@ -260,16 +260,16 @@ export default function StockPage(props) {
               if (group.stocks.length === 0) return null;
               return (
                 <div key={group.account.id} style={{ background:"#fff", borderRadius:12, marginBottom:16, overflow:"hidden", boxShadow:"0 2px 16px rgba(0,0,0,0.08)" }}>
-                  <div style={{ background:"#1e3a8a", padding:"12px 16px", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+                  <div style={{ background:"#cbd5e1", padding:"12px 16px", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
                     <div style={{ display:"flex", alignItems:"center", gap:12 }}>
-                      <span style={{ fontSize:14, fontWeight:800, color:"#fff" }}>{group.account.account_name}</span>
-                      <span style={{ fontSize:12, color:"#bfdbfe" }}>{group.account.account_no}</span>
-                      <span style={{ fontSize:12, color:"#fbbf24" }}>현금 {formatNum(group.account.cash)}원</span>
+                      <span style={{ fontSize:14, fontWeight:800, color:"#1e293b" }}>{group.account.account_name}</span>
+                      <span style={{ fontSize:12, color:"#64748b" }}>{group.account.account_no}</span>
+                      <span style={{ fontSize:12, color:"#d97706", fontWeight:600 }}>현금 {formatNum(group.account.cash)}원</span>
                     </div>
                     <div style={{ display:"flex", gap:16, fontSize:12 }}>
-                      <span style={{ color:"#bfdbfe" }}>평가 <b style={{ color:"#fff" }}>{formatNum(group.eval)}</b></span>
-                      <span style={{ color:"#bfdbfe" }}>손익 <b style={{ color: group.profit >= 0 ? "#fca5a5" : "#93c5fd" }}>{(group.profit >= 0 ? "+" : "") + formatNum(group.profit)}</b></span>
-                      <span style={{ color:"#bfdbfe" }}>수익률 <b style={{ color: group.rate >= 0 ? "#fca5a5" : "#93c5fd" }}>{formatRate(group.rate)}</b></span>
+                      <span style={{ color:"#475569" }}>평가 <b style={{ color:"#1e293b" }}>{formatNum(group.eval)}</b></span>
+                      <span style={{ color:"#475569" }}>손익 <b style={{ color: group.profit >= 0 ? "#dc2626" : "#2563eb" }}>{(group.profit >= 0 ? "+" : "") + formatNum(group.profit)}</b></span>
+                      <span style={{ color:"#475569" }}>수익률 <b style={{ color: group.rate >= 0 ? "#dc2626" : "#2563eb" }}>{formatRate(group.rate)}</b></span>
                     </div>
                   </div>
                   {renderStockTable(group.stocks)}
@@ -288,19 +288,19 @@ export default function StockPage(props) {
         ) : (
           <div style={{ background:"#fff", borderRadius:12, overflow:"hidden", boxShadow:"0 2px 16px rgba(0,0,0,0.08)" }}>
             {selectedAccount && (
-              <div style={{ background:"#1e3a8a", padding:"12px 16px", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+              <div style={{ background:"#cbd5e1", padding:"12px 16px", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
                 <div style={{ display:"flex", alignItems:"center", gap:12 }}>
-                  <span style={{ fontSize:14, fontWeight:800, color:"#fff" }}>{selectedAccount.account_name}</span>
-                  <span style={{ fontSize:12, color:"#bfdbfe" }}>{selectedAccount.account_no}</span>
-                  <span style={{ fontSize:12, color:"#fbbf24" }}>보유현금 {formatNum(selectedAccount.cash)}원</span>
+                  <span style={{ fontSize:14, fontWeight:800, color:"#1e293b" }}>{selectedAccount.account_name}</span>
+                  <span style={{ fontSize:12, color:"#64748b" }}>{selectedAccount.account_no}</span>
+                  <span style={{ fontSize:12, color:"#d97706", fontWeight:600 }}>보유현금 {formatNum(selectedAccount.cash)}원</span>
                 </div>
                 <div style={{ display:"flex", gap:8 }}>
                   <button onClick={function(){ setEditAccount(selectedAccount); setShowAccountModal(true); }}
-                    style={{ padding:"4px 10px", borderRadius:6, border:"1px solid rgba(255,255,255,0.3)", background:"transparent", color:"#bfdbfe", fontSize:11, cursor:"pointer" }}>
+                    style={{ padding:"4px 10px", borderRadius:6, border:"1px solid #cbd5e1", background:"#fff", color:"#475569", fontSize:11, cursor:"pointer" }}>
                     계좌수정
                   </button>
                   <button onClick={function(){ setDeleteConfirm({ table:"accounts", id:selectedAccount.id, name:selectedAccount.account_name }); }}
-                    style={{ padding:"4px 10px", borderRadius:6, border:"none", background:"rgba(239,68,68,0.2)", color:"#fca5a5", fontSize:11, cursor:"pointer" }}>
+                    style={{ padding:"4px 10px", borderRadius:6, border:"none", background:"#fef2f2", color:"#ef4444", fontSize:11, cursor:"pointer" }}>
                     계좌삭제
                   </button>
                 </div>
@@ -387,13 +387,13 @@ export default function StockPage(props) {
             })}
           </tbody>
           <tfoot>
-            <tr style={{ background:"#1e3a8a" }}>
-              <td colSpan={4} style={{ padding:"10px 12px", color:"#bfdbfe", fontWeight:700, fontSize:12 }}>소 계 ({stockList.length}종목)</td>
-              <td style={{ padding:"10px 12px", color:"#e2e8f0", textAlign:"right", fontWeight:700 }}>{formatNum(listBuy)}</td>
+            <tr style={{ background:"#cbd5e1" }}>
+              <td colSpan={4} style={{ padding:"10px 12px", color:"#475569", fontWeight:700, fontSize:12 }}>소 계 ({stockList.length}종목)</td>
+              <td style={{ padding:"10px 12px", color:"#1e293b", textAlign:"right", fontWeight:700 }}>{formatNum(listBuy)}</td>
               <td></td>
-              <td style={{ padding:"10px 12px", color:"#e2e8f0", textAlign:"right", fontWeight:700 }}>{formatNum(listEval)}</td>
-              <td style={{ padding:"10px 12px", textAlign:"right", fontWeight:700, color: listProfit >= 0 ? "#fca5a5" : "#93c5fd" }}>{(listProfit >= 0 ? "+" : "") + formatNum(listProfit)}</td>
-              <td style={{ padding:"10px 12px", textAlign:"right", fontWeight:700, color: listRate >= 0 ? "#fca5a5" : "#93c5fd" }}>{formatRate(listRate)}</td>
+              <td style={{ padding:"10px 12px", color:"#1e293b", textAlign:"right", fontWeight:700 }}>{formatNum(listEval)}</td>
+              <td style={{ padding:"10px 12px", textAlign:"right", fontWeight:700, color: listProfit >= 0 ? "#dc2626" : "#2563eb" }}>{(listProfit >= 0 ? "+" : "") + formatNum(listProfit)}</td>
+              <td style={{ padding:"10px 12px", textAlign:"right", fontWeight:700, color: listRate >= 0 ? "#dc2626" : "#2563eb" }}>{formatRate(listRate)}</td>
               <td></td>
             </tr>
           </tfoot>
