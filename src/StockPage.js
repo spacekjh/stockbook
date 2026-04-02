@@ -3,21 +3,13 @@ import { useState, useEffect } from "react";
 const SUPABASE_URL = "https://ffzynpmrewubjvkytgsw.supabase.co";
 const SUPABASE_KEY = "sb_publishable_h0chPLTKLFZsMVsMn755Cw_5d5scRoW";
 
-/*const headers = {
+const headers = {
   "Content-Type": "application/json",
   "apikey": SUPABASE_KEY,
   "Authorization": "Bearer " + SUPABASE_KEY,
   "Prefer": "return=representation",
 };
-*/
 
-const headers = {
-  "Content-Type": "application/json",
-  "Authorization": "Bearer " + SUPABASE_KEY,
-  "apikey": SUPABASE_KEY,
-};
-
-// API 함수
 async function apiGet(table, params) {
   var url = SUPABASE_URL + "/rest/v1/" + table + "?" + (params || "") + "&order=id.asc";
   var res = await fetch(url, { headers });
@@ -46,7 +38,6 @@ async function apiDelete(table, id) {
   if (!res.ok) throw new Error(await res.text());
 }
 
-// Supabase Edge Function 으로 현재가 일괄 조회
 async function getPricesFromEdgeFunction(stockCodes, appKey, appSecret) {
   var res = await fetch(
     "https://ffzynpmrewubjvkytgsw.supabase.co/functions/v1/get-stock-price",
@@ -62,7 +53,7 @@ async function getPricesFromEdgeFunction(stockCodes, appKey, appSecret) {
   );
   var data = await res.json();
   if (data.error) throw new Error(data.error);
-  return data.prices || data; // { "005930": 75000, "035720": 45000, ... }
+  return data.prices || data;
 }
 
 function formatNum(n) {
@@ -105,17 +96,8 @@ export default function StockPage(props) {
   var [showStockModal, setShowStockModal] = useState(false);
   var [editStock, setEditStock] = useState(null);
   var [editAccount, setEditAccount] = useState(null);
-
-  //var [kisAppKey, setKisAppKey] = useState("");
-  //var [kisAppSecret, setKisAppSecret] = useState("");
-
-  var [kisAppKey, setKisAppKey] = useState(
-    localStorage.getItem("kis_app_key") || ""
-  );
-  var [kisAppSecret, setKisAppSecret] = useState(
-    localStorage.getItem("kis_app_secret") || ""
-  );
-
+  var [kisAppKey, setKisAppKey] = useState(localStorage.getItem("kis_app_key") || "");
+  var [kisAppSecret, setKisAppSecret] = useState(localStorage.getItem("kis_app_secret") || "");
   var [showKisModal, setShowKisModal] = useState(false);
   var [updating, setUpdating] = useState(false);
   var [deleteConfirm, setDeleteConfirm] = useState(null);
@@ -135,15 +117,12 @@ export default function StockPage(props) {
 
   useEffect(function() { loadData(); }, []);
 
-  // 현재 선택된 계좌의 주식 목록
   var filteredStocks = selectedAccountId === "all"
     ? stocks
     : stocks.filter(function(s) { return s.account_id === parseInt(selectedAccountId); });
 
-  // 선택된 계좌 정보
   var selectedAccount = accounts.find(function(a) { return a.id === parseInt(selectedAccountId); });
 
-  // 계산 함수
   function calcBuyAmount(s) { return (s.quantity || 0) * (s.avg_price || 0); }
   function calcEvalAmount(s) { return (s.quantity || 0) * (s.current_price || 0); }
   function calcProfit(s) { return calcEvalAmount(s) - calcBuyAmount(s); }
@@ -153,7 +132,6 @@ export default function StockPage(props) {
     return (calcProfit(s) / buy) * 100;
   }
 
-  // 전체 합계
   var totalBuy = filteredStocks.reduce(function(s, r) { return s + calcBuyAmount(r); }, 0);
   var totalEval = filteredStocks.reduce(function(s, r) { return s + calcEvalAmount(r); }, 0);
   var totalProfit = totalEval - totalBuy;
@@ -162,91 +140,58 @@ export default function StockPage(props) {
     ? accounts.reduce(function(s, a) { return s + (a.cash || 0); }, 0)
     : (selectedAccount ? selectedAccount.cash || 0 : 0);
 
-  // 현재가 일괄 업데이트 (Edge Function 사용)
   async function updateAllPrices() {
-    if (!kisAppKey || !kisAppSecret) {
-      setShowKisModal(true);
-      return;
-    }
+    if (!kisAppKey || !kisAppSecret) { setShowKisModal(true); return; }
     setUpdating(true);
     try {
-      // 전체 종목 코드 목록
       var stockCodes = filteredStocks.map(function(s) { return s.stock_code; });
-      if (stockCodes.length === 0) {
-        showToast("종목이 없습니다.", "error");
-        setUpdating(false);
-        return;
-      }
-
-      // Edge Function 으로 현재가 일괄 조회
+      if (stockCodes.length === 0) { showToast("종목이 없습니다.", "error"); setUpdating(false); return; }
       var prices = await getPricesFromEdgeFunction(stockCodes, kisAppKey, kisAppSecret);
-      //console.log("Edge Function 응답:", JSON.stringify(prices));
-      
-      // DB 업데이트
       var updated = 0;
       for (var i = 0; i < filteredStocks.length; i++) {
         var s = filteredStocks[i];
         var price = prices[s.stock_code];
         if (price && price > 0) {
-          await apiUpdate("stocks", s.id, {
-            current_price: price,
-            updated_at: new Date().toISOString()
-          });
+          await apiUpdate("stocks", s.id, { current_price: price, updated_at: new Date().toISOString() });
           updated++;
         }
       }
       showToast(updated + "개 종목 현재가 업데이트 완료!");
       loadData();
-    } catch(e) { 
-      console.log("상세 오류:", e.message, e.stack);
-      showToast("업데이트 실패: " + e.message, "error"); 
-      }
+    } catch(e) { showToast("업데이트 실패: " + e.message, "error"); }
     setUpdating(false);
   }
 
-  // 계좌 저장
   async function saveAccount(form) {
     try {
-      if (editAccount) {
-        await apiUpdate("accounts", editAccount.id, form);
-        showToast("계좌 수정 완료!");
-      } else {
-        await apiInsert("accounts", form);
-        showToast("계좌 추가 완료!");
-      }
-      setShowAccountModal(false);
-      setEditAccount(null);
-      loadData();
+      if (editAccount) { await apiUpdate("accounts", editAccount.id, form); showToast("계좌 수정 완료!"); }
+      else { await apiInsert("accounts", form); showToast("계좌 추가 완료!"); }
+      setShowAccountModal(false); setEditAccount(null); loadData();
     } catch(e) { showToast("저장 실패: " + e.message, "error"); }
   }
 
-  // 종목 저장
   async function saveStock(form) {
     try {
       if (editStock) {
-        await apiUpdate("stocks", editStock.id, form);
-        showToast("종목 수정 완료!");
+        await apiUpdate("stocks", editStock.id, form); showToast("종목 수정 완료!");
       } else {
-        await apiInsert("stocks", form);
-        showToast("종목 추가 완료!");
+        var existing = stocks.find(function(s) {
+          return s.account_id === form.account_id && s.stock_code === form.stock_code;
+        });
+        if (existing) { await apiUpdate("stocks", existing.id, form); showToast("종목 업데이트 완료!"); }
+        else { await apiInsert("stocks", form); showToast("종목 추가 완료!"); }
       }
-      setShowStockModal(false);
-      setEditStock(null);
-      loadData();
+      setShowStockModal(false); setEditStock(null); loadData();
     } catch(e) { showToast("저장 실패: " + e.message, "error"); }
   }
 
-  // 삭제
   async function handleDelete() {
     try {
       await apiDelete(deleteConfirm.table, deleteConfirm.id);
-      showToast("삭제 완료!");
-      setDeleteConfirm(null);
-      loadData();
+      showToast("삭제 완료!"); setDeleteConfirm(null); loadData();
     } catch(e) { showToast("삭제 실패: " + e.message, "error"); }
   }
 
-  // 전체 보기일 때 계좌별 그룹
   var accountGroups = accounts.map(function(acc) {
     var accStocks = stocks.filter(function(s) { return s.account_id === acc.id; });
     var accBuy = accStocks.reduce(function(s, r) { return s + calcBuyAmount(r); }, 0);
@@ -257,59 +202,50 @@ export default function StockPage(props) {
   });
 
   return (
-    <div style={{ minHeight:"100vh", background:"#0f172a", fontFamily:"'Noto Sans KR','Apple SD Gothic Neo',sans-serif" }}>
-      <style>{"*{box-sizing:border-box;}"}</style>
+    <div style={{ minHeight:"100vh", background:"#e8edf2", fontFamily:"'Noto Sans KR','Apple SD Gothic Neo',sans-serif" }}>
+      <style>{"*{box-sizing:border-box;} tr:hover{background:#eff6ff !important;}"}</style>
 
       {/* 헤더 */}
-      <div style={{ background:"linear-gradient(135deg,#0f172a,#1e3a8a)", borderBottom:"1px solid rgba(255,255,255,0.1)", padding:"14px 16px" }}>
+      <div style={{ background:"linear-gradient(135deg,#1e3a8a,#2563eb)", padding:"14px 16px", boxShadow:"0 2px 12px rgba(37,99,235,0.4)" }}>
         <div style={{ maxWidth:1200, margin:"0 auto" }}>
-          {/* 1행 */}
           <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:10 }}>
             <span style={{ fontSize:20, fontWeight:900, color:"#fff" }}>주식 현황</span>
-            <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-              {/* 계좌 선택 콤보박스 */}
+            <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap" }}>
               <select value={selectedAccountId}
                 onChange={function(e){ setSelectedAccountId(e.target.value); }}
-                style={{ padding:"6px 10px", borderRadius:8, border:"1px solid rgba(255,255,255,0.3)", background:"rgba(255,255,255,0.1)", color:"#fff", fontSize:13, fontWeight:600, cursor:"pointer", outline:"none" }}>
+                style={{ padding:"6px 10px", borderRadius:8, border:"1px solid rgba(255,255,255,0.3)", background:"rgba(255,255,255,0.15)", color:"#fff", fontSize:13, fontWeight:600, cursor:"pointer", outline:"none" }}>
                 {accounts.map(function(a) {
-                  return <option key={a.id} value={a.id} style={{ background:"#1e293b", color:"#fff" }}>{a.account_name} ({a.account_no})</option>;
+                  return <option key={a.id} value={a.id} style={{ background:"#1e3a8a", color:"#fff" }}>{a.account_name} ({a.account_no})</option>;
                 })}
               </select>
-              {/* 전체 버튼 */}
               <button onClick={function(){ setSelectedAccountId("all"); }}
-                style={{ padding:"6px 14px", borderRadius:8, border:"1px solid rgba(255,255,255,0.3)", background: selectedAccountId==="all" ? "#2563eb" : "rgba(255,255,255,0.1)", color:"#fff", fontSize:13, fontWeight:600, cursor:"pointer" }}>
+                style={{ padding:"6px 14px", borderRadius:8, border:"1px solid rgba(255,255,255,0.3)", background: selectedAccountId==="all" ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.1)", color:"#fff", fontSize:13, fontWeight:600, cursor:"pointer" }}>
                 전체
               </button>
-              {/* 현재가 갱신 */}
               <button onClick={updateAllPrices} disabled={updating}
                 style={{ padding:"6px 14px", borderRadius:8, border:"none", background: updating ? "#94a3b8" : "#16a34a", color:"#fff", fontSize:13, fontWeight:600, cursor: updating ? "not-allowed" : "pointer" }}>
                 {updating ? "갱신중..." : "현재가 갱신"}
               </button>
-              {/* 계좌 관리 */}
               <button onClick={function(){ setEditAccount(null); setShowAccountModal(true); }}
                 style={{ padding:"6px 14px", borderRadius:8, border:"1px solid rgba(255,255,255,0.3)", background:"rgba(255,255,255,0.1)", color:"#fff", fontSize:13, fontWeight:600, cursor:"pointer" }}>
                 + 계좌
               </button>
-              {/* 종목 추가 */}
               <button onClick={function(){ setEditStock(null); setShowStockModal(true); }}
-                style={{ padding:"6px 14px", borderRadius:8, border:"none", background:"#2563eb", color:"#fff", fontSize:13, fontWeight:600, cursor:"pointer" }}>
+                style={{ padding:"6px 14px", borderRadius:8, border:"none", background:"rgba(255,255,255,0.25)", color:"#fff", fontSize:13, fontWeight:600, cursor:"pointer" }}>
                 + 종목
               </button>
-              {/* 로그아웃 */}
               <button onClick={props.onLogout}
                 style={{ padding:"6px 14px", borderRadius:8, border:"1px solid rgba(255,255,255,0.3)", background:"rgba(255,255,255,0.1)", color:"#fff", fontSize:13, fontWeight:600, cursor:"pointer" }}>
                 로그아웃
               </button>
             </div>
           </div>
-
-          {/* 2행 - 요약 */}
           <div style={{ display:"flex", gap:20, fontSize:13 }}>
-            <span style={{ color:"#94a3b8" }}>총평가액 <b style={{ color:"#fff", fontSize:15 }}>{formatNum(totalEval)}원</b></span>
-            <span style={{ color:"#94a3b8" }}>총매입액 <b style={{ color:"#e2e8f0" }}>{formatNum(totalBuy)}원</b></span>
-            <span style={{ color:"#94a3b8" }}>총손익 <b style={{ color: rateColor(totalProfit) }}>{(totalProfit >= 0 ? "+" : "") + formatNum(totalProfit)}원</b></span>
-            <span style={{ color:"#94a3b8" }}>수익률 <b style={{ color: rateColor(totalRate) }}>{formatRate(totalRate)}</b></span>
-            <span style={{ color:"#94a3b8" }}>보유현금 <b style={{ color:"#fbbf24" }}>{formatNum(totalCash)}원</b></span>
+            <span style={{ color:"#bfdbfe" }}>총평가액 <b style={{ color:"#fff", fontSize:15 }}>{formatNum(totalEval)}원</b></span>
+            <span style={{ color:"#bfdbfe" }}>총매입액 <b style={{ color:"#e2e8f0" }}>{formatNum(totalBuy)}원</b></span>
+            <span style={{ color:"#bfdbfe" }}>총손익 <b style={{ color: totalProfit >= 0 ? "#fca5a5" : "#93c5fd" }}>{(totalProfit >= 0 ? "+" : "") + formatNum(totalProfit)}원</b></span>
+            <span style={{ color:"#bfdbfe" }}>수익률 <b style={{ color: totalProfit >= 0 ? "#fca5a5" : "#93c5fd" }}>{formatRate(totalRate)}</b></span>
+            <span style={{ color:"#bfdbfe" }}>보유현금 <b style={{ color:"#fbbf24" }}>{formatNum(totalCash)}원</b></span>
           </div>
         </div>
       </div>
@@ -319,61 +255,52 @@ export default function StockPage(props) {
         {loading ? (
           <div style={{ textAlign:"center", padding:"80px 0", color:"#94a3b8" }}>데이터를 불러오는 중...</div>
         ) : selectedAccountId === "all" ? (
-
-          // 전체 보기 - 계좌별 그룹
           <div>
             {accountGroups.map(function(group) {
               if (group.stocks.length === 0) return null;
               return (
-                <div key={group.account.id} style={{ background:"#1e293b", borderRadius:12, marginBottom:16, overflow:"hidden" }}>
-                  {/* 계좌 헤더 */}
-                  <div style={{ background:"#0f172a", padding:"12px 16px", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+                <div key={group.account.id} style={{ background:"#fff", borderRadius:12, marginBottom:16, overflow:"hidden", boxShadow:"0 2px 16px rgba(0,0,0,0.08)" }}>
+                  <div style={{ background:"#1e3a8a", padding:"12px 16px", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
                     <div style={{ display:"flex", alignItems:"center", gap:12 }}>
                       <span style={{ fontSize:14, fontWeight:800, color:"#fff" }}>{group.account.account_name}</span>
-                      <span style={{ fontSize:12, color:"#94a3b8" }}>{group.account.account_no}</span>
+                      <span style={{ fontSize:12, color:"#bfdbfe" }}>{group.account.account_no}</span>
                       <span style={{ fontSize:12, color:"#fbbf24" }}>현금 {formatNum(group.account.cash)}원</span>
                     </div>
                     <div style={{ display:"flex", gap:16, fontSize:12 }}>
-                      <span style={{ color:"#94a3b8" }}>평가 <b style={{ color:"#fff" }}>{formatNum(group.eval)}</b></span>
-                      <span style={{ color:"#94a3b8" }}>손익 <b style={{ color: rateColor(group.profit) }}>{(group.profit >= 0 ? "+" : "") + formatNum(group.profit)}</b></span>
-                      <span style={{ color:"#94a3b8" }}>수익률 <b style={{ color: rateColor(group.rate) }}>{formatRate(group.rate)}</b></span>
+                      <span style={{ color:"#bfdbfe" }}>평가 <b style={{ color:"#fff" }}>{formatNum(group.eval)}</b></span>
+                      <span style={{ color:"#bfdbfe" }}>손익 <b style={{ color: group.profit >= 0 ? "#fca5a5" : "#93c5fd" }}>{(group.profit >= 0 ? "+" : "") + formatNum(group.profit)}</b></span>
+                      <span style={{ color:"#bfdbfe" }}>수익률 <b style={{ color: group.rate >= 0 ? "#fca5a5" : "#93c5fd" }}>{formatRate(group.rate)}</b></span>
                     </div>
                   </div>
-                  {/* 종목 테이블 */}
                   {renderStockTable(group.stocks)}
                 </div>
               );
             })}
-            {/* 전체 합계 */}
-            <div style={{ background:"#1e3a8a", borderRadius:12, padding:"14px 16px", display:"flex", gap:24, fontSize:13 }}>
+            <div style={{ background:"#1e3a8a", borderRadius:12, padding:"14px 16px", display:"flex", gap:24, fontSize:13, boxShadow:"0 2px 16px rgba(0,0,0,0.08)" }}>
               <span style={{ color:"#bfdbfe", fontWeight:700 }}>전체 합계</span>
               <span style={{ color:"#bfdbfe" }}>총평가액 <b style={{ color:"#fff", fontSize:15 }}>{formatNum(totalEval)}원</b></span>
               <span style={{ color:"#bfdbfe" }}>총매입액 <b style={{ color:"#e2e8f0" }}>{formatNum(totalBuy)}원</b></span>
-              <span style={{ color:"#bfdbfe" }}>총손익 <b style={{ color: rateColor(totalProfit) }}>{(totalProfit >= 0 ? "+" : "") + formatNum(totalProfit)}원</b></span>
-              <span style={{ color:"#bfdbfe" }}>수익률 <b style={{ color: rateColor(totalRate) }}>{formatRate(totalRate)}</b></span>
+              <span style={{ color:"#bfdbfe" }}>총손익 <b style={{ color: totalProfit >= 0 ? "#fca5a5" : "#93c5fd" }}>{(totalProfit >= 0 ? "+" : "") + formatNum(totalProfit)}원</b></span>
+              <span style={{ color:"#bfdbfe" }}>수익률 <b style={{ color: totalRate >= 0 ? "#fca5a5" : "#93c5fd" }}>{formatRate(totalRate)}</b></span>
               <span style={{ color:"#bfdbfe" }}>총현금 <b style={{ color:"#fbbf24" }}>{formatNum(totalCash)}원</b></span>
             </div>
           </div>
-
         ) : (
-
-          // 계좌별 보기
-          <div style={{ background:"#1e293b", borderRadius:12, overflow:"hidden" }}>
-            {/* 계좌 정보 헤더 */}
+          <div style={{ background:"#fff", borderRadius:12, overflow:"hidden", boxShadow:"0 2px 16px rgba(0,0,0,0.08)" }}>
             {selectedAccount && (
-              <div style={{ background:"#0f172a", padding:"12px 16px", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+              <div style={{ background:"#1e3a8a", padding:"12px 16px", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
                 <div style={{ display:"flex", alignItems:"center", gap:12 }}>
                   <span style={{ fontSize:14, fontWeight:800, color:"#fff" }}>{selectedAccount.account_name}</span>
-                  <span style={{ fontSize:12, color:"#94a3b8" }}>{selectedAccount.account_no}</span>
+                  <span style={{ fontSize:12, color:"#bfdbfe" }}>{selectedAccount.account_no}</span>
                   <span style={{ fontSize:12, color:"#fbbf24" }}>보유현금 {formatNum(selectedAccount.cash)}원</span>
                 </div>
                 <div style={{ display:"flex", gap:8 }}>
                   <button onClick={function(){ setEditAccount(selectedAccount); setShowAccountModal(true); }}
-                    style={{ padding:"4px 10px", borderRadius:6, border:"1px solid rgba(255,255,255,0.2)", background:"transparent", color:"#94a3b8", fontSize:11, cursor:"pointer" }}>
+                    style={{ padding:"4px 10px", borderRadius:6, border:"1px solid rgba(255,255,255,0.3)", background:"transparent", color:"#bfdbfe", fontSize:11, cursor:"pointer" }}>
                     계좌수정
                   </button>
                   <button onClick={function(){ setDeleteConfirm({ table:"accounts", id:selectedAccount.id, name:selectedAccount.account_name }); }}
-                    style={{ padding:"4px 10px", borderRadius:6, border:"none", background:"#ef444420", color:"#ef4444", fontSize:11, cursor:"pointer" }}>
+                    style={{ padding:"4px 10px", borderRadius:6, border:"none", background:"rgba(239,68,68,0.2)", color:"#fca5a5", fontSize:11, cursor:"pointer" }}>
                     계좌삭제
                   </button>
                 </div>
@@ -384,51 +311,24 @@ export default function StockPage(props) {
         )}
       </div>
 
-      {/* 계좌 추가/수정 모달 */}
-      {showAccountModal && (
-        <AccountModal
-          account={editAccount}
-          onSave={saveAccount}
-          onClose={function(){ setShowAccountModal(false); setEditAccount(null); }}
-        />
-      )}
+      {showAccountModal && <AccountModal account={editAccount} onSave={saveAccount} onClose={function(){ setShowAccountModal(false); setEditAccount(null); }} />}
+      {showStockModal && <StockModal stock={editStock} accounts={accounts} defaultAccountId={selectedAccountId !== "all" ? parseInt(selectedAccountId) : null} onSave={saveStock} onClose={function(){ setShowStockModal(false); setEditStock(null); }} />}
+      {showKisModal && <KisModal appKey={kisAppKey} appSecret={kisAppSecret}
+        onSave={function(key, secret){
+          setKisAppKey(key); setKisAppSecret(secret);
+          localStorage.setItem("kis_app_key", key);
+          localStorage.setItem("kis_app_secret", secret);
+          setShowKisModal(false);
+        }}
+        onClose={function(){ setShowKisModal(false); }} />}
 
-      {/* 종목 추가/수정 모달 */}
-      {showStockModal && (
-        <StockModal
-          stock={editStock}
-          accounts={accounts}
-          defaultAccountId={selectedAccountId !== "all" ? parseInt(selectedAccountId) : null}
-          onSave={saveStock}
-          onClose={function(){ setShowStockModal(false); setEditStock(null); }}
-        />
-      )}
-
-      {/* KIS API 키 입력 모달 */}
-      {showKisModal && (
-        <KisModal
-          appKey={kisAppKey}
-          appSecret={kisAppSecret}
-          //onSave={function(key, secret){ setKisAppKey(key); setKisAppSecret(secret); setShowKisModal(false); }}
-          onSave={function(key, secret){
-            setKisAppKey(key);
-            setKisAppSecret(secret);
-            localStorage.setItem("kis_app_key", key);
-            localStorage.setItem("kis_app_secret", secret);
-            setShowKisModal(false);
-          }}
-          onClose={function(){ setShowKisModal(false); }}
-        />
-      )}
-
-      {/* 삭제 확인 */}
       {deleteConfirm && (
-        <div style={{ position:"fixed", inset:0, zIndex:200, background:"rgba(0,0,0,0.7)", display:"flex", alignItems:"center", justifyContent:"center" }}>
-          <div style={{ background:"#1e293b", borderRadius:20, padding:"28px 24px", textAlign:"center", maxWidth:300, width:"90%", boxShadow:"0 20px 60px rgba(0,0,0,0.5)" }}>
-            <div style={{ fontSize:15, fontWeight:700, color:"#fff", marginBottom:8 }}>정말 삭제할까요?</div>
-            <div style={{ fontSize:13, color:"#94a3b8", marginBottom:20 }}>{deleteConfirm.name}</div>
+        <div style={{ position:"fixed", inset:0, zIndex:200, background:"rgba(0,0,0,0.5)", backdropFilter:"blur(4px)", display:"flex", alignItems:"center", justifyContent:"center" }}>
+          <div style={{ background:"#fff", borderRadius:20, padding:"28px 24px", textAlign:"center", maxWidth:300, width:"90%", boxShadow:"0 20px 60px rgba(0,0,0,0.2)" }}>
+            <div style={{ fontSize:15, fontWeight:700, color:"#1e293b", marginBottom:8 }}>정말 삭제할까요?</div>
+            <div style={{ fontSize:13, color:"#64748b", marginBottom:20 }}>{deleteConfirm.name}</div>
             <div style={{ display:"flex", gap:8 }}>
-              <button onClick={function(){ setDeleteConfirm(null); }} style={{ flex:1, padding:"11px 0", borderRadius:10, border:"1px solid #334155", background:"transparent", color:"#94a3b8", fontWeight:600, cursor:"pointer" }}>취소</button>
+              <button onClick={function(){ setDeleteConfirm(null); }} style={{ flex:1, padding:"11px 0", borderRadius:10, border:"1.5px solid #e2e8f0", background:"#fff", color:"#64748b", fontWeight:600, cursor:"pointer" }}>취소</button>
               <button onClick={handleDelete} style={{ flex:1, padding:"11px 0", borderRadius:10, border:"none", background:"#ef4444", color:"#fff", fontWeight:700, cursor:"pointer" }}>삭제</button>
             </div>
           </div>
@@ -443,14 +343,18 @@ export default function StockPage(props) {
     if (stockList.length === 0) {
       return <div style={{ textAlign:"center", padding:"40px 0", color:"#94a3b8", fontSize:14 }}>종목이 없습니다. + 종목 버튼으로 추가하세요.</div>;
     }
+    var listBuy = stockList.reduce(function(s, r) { return s + calcBuyAmount(r); }, 0);
+    var listEval = stockList.reduce(function(s, r) { return s + calcEvalAmount(r); }, 0);
+    var listProfit = listEval - listBuy;
+    var listRate = listBuy > 0 ? (listProfit / listBuy) * 100 : 0;
     return (
       <div style={{ overflowX:"auto" }}>
         <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
           <thead>
-            <tr style={{ background:"#0f172a" }}>
+            <tr style={{ background:"#f1f5f9" }}>
               {["종목명","종목코드","보유수량","평균단가","매입금액","현재가","평가액","손익","수익률",""].map(function(h, i) {
                 var isNum = i >= 2 && i <= 8;
-                return <th key={i} style={{ padding:"10px 12px", textAlign: isNum ? "right" : "center", color:"#94a3b8", fontWeight:600, fontSize:12, whiteSpace:"nowrap", borderBottom:"1px solid #334155" }}>{h}</th>;
+                return <th key={i} style={{ padding:"10px 12px", textAlign: isNum ? "right" : "center", color:"#475569", fontWeight:700, fontSize:12, whiteSpace:"nowrap", borderBottom:"2px solid #e2e8f0" }}>{h}</th>;
               })}
             </tr>
           </thead>
@@ -462,49 +366,43 @@ export default function StockPage(props) {
               var rate = calcRate(s);
               var isEven = idx % 2 === 0;
               return (
-                <tr key={s.id} style={{ background: isEven ? "#1e293b" : "#1a2744" }}>
-                  <td style={{ padding:"10px 12px", color:"#f1f5f9", fontWeight:600, whiteSpace:"nowrap" }}>{s.stock_name}</td>
-                  <td style={{ padding:"10px 12px", color:"#94a3b8", textAlign:"center" }}>{s.stock_code}</td>
-                  <td style={{ padding:"10px 12px", color:"#e2e8f0", textAlign:"right" }}>{formatNum(s.quantity)}</td>
-                  <td style={{ padding:"10px 12px", color:"#e2e8f0", textAlign:"right" }}>{formatNum(s.avg_price)}</td>
-                  <td style={{ padding:"10px 12px", color:"#e2e8f0", textAlign:"right" }}>{formatNum(buy)}</td>
-                  <td style={{ padding:"10px 12px", color:"#fbbf24", textAlign:"right", fontWeight:600 }}>{formatNum(s.current_price)}</td>
-                  <td style={{ padding:"10px 12px", color:"#e2e8f0", textAlign:"right" }}>{formatNum(eval_)}</td>
+                <tr key={s.id} style={{ background: isEven ? "#fff" : "#f8fafc", borderBottom:"1px solid #e2e8f0", cursor:"pointer" }}>
+                  <td style={{ padding:"10px 12px", color:"#1e293b", fontWeight:600, whiteSpace:"nowrap" }}>{s.stock_name}</td>
+                  <td style={{ padding:"10px 12px", color:"#64748b", textAlign:"center" }}>{s.stock_code}</td>
+                  <td style={{ padding:"10px 12px", color:"#1e293b", textAlign:"right" }}>{formatNum(s.quantity)}</td>
+                  <td style={{ padding:"10px 12px", color:"#1e293b", textAlign:"right" }}>{formatNum(s.avg_price)}</td>
+                  <td style={{ padding:"10px 12px", color:"#1e293b", textAlign:"right" }}>{formatNum(buy)}</td>
+                  <td style={{ padding:"10px 12px", color:"#d97706", textAlign:"right", fontWeight:700 }}>{formatNum(s.current_price)}</td>
+                  <td style={{ padding:"10px 12px", color:"#1e293b", textAlign:"right" }}>{formatNum(eval_)}</td>
                   <td style={{ padding:"10px 12px", textAlign:"right", fontWeight:700, color: rateColor(profit) }}>{(profit >= 0 ? "+" : "") + formatNum(profit)}</td>
                   <td style={{ padding:"10px 12px", textAlign:"right", fontWeight:700, color: rateColor(rate) }}>{formatRate(rate)}</td>
                   <td style={{ padding:"10px 8px", textAlign:"center", whiteSpace:"nowrap" }}>
                     <button onClick={function(){ setEditStock(s); setShowStockModal(true); }}
-                      style={{ background:"#2563eb20", border:"none", color:"#60a5fa", borderRadius:5, padding:"3px 8px", fontSize:11, cursor:"pointer", marginRight:4 }}>수정</button>
+                      style={{ background:"#eff6ff", border:"none", color:"#2563eb", borderRadius:5, padding:"3px 8px", fontSize:11, cursor:"pointer", marginRight:4 }}>수정</button>
                     <button onClick={function(){ setDeleteConfirm({ table:"stocks", id:s.id, name:s.stock_name }); }}
-                      style={{ background:"#ef444420", border:"none", color:"#ef4444", borderRadius:5, padding:"3px 8px", fontSize:11, cursor:"pointer" }}>삭제</button>
+                      style={{ background:"#fef2f2", border:"none", color:"#ef4444", borderRadius:5, padding:"3px 8px", fontSize:11, cursor:"pointer" }}>삭제</button>
                   </td>
                 </tr>
               );
             })}
           </tbody>
-          {/* 소계 */}
-          {stockList.length > 0 && (
-            <tfoot>
-              <tr style={{ background:"#0f172a" }}>
-                <td colSpan={4} style={{ padding:"10px 12px", color:"#94a3b8", fontWeight:700, fontSize:12 }}>소 계 ({stockList.length}종목)</td>
-                <td style={{ padding:"10px 12px", color:"#e2e8f0", textAlign:"right", fontWeight:700 }}>{formatNum(stockList.reduce(function(s,r){ return s+calcBuyAmount(r); }, 0))}</td>
-                <td></td>
-                <td style={{ padding:"10px 12px", color:"#e2e8f0", textAlign:"right", fontWeight:700 }}>{formatNum(stockList.reduce(function(s,r){ return s+calcEvalAmount(r); }, 0))}</td>
-                <td style={{ padding:"10px 12px", textAlign:"right", fontWeight:700, color: rateColor(stockList.reduce(function(s,r){ return s+calcProfit(r); }, 0)) }}>
-                  {(function(){ var p=stockList.reduce(function(s,r){ return s+calcProfit(r); }, 0); return (p>=0?"+":"")+formatNum(p); })()}
-                </td>
-                <td style={{ padding:"10px 12px", textAlign:"right", fontWeight:700, color: rateColor(totalRate) }}>{formatRate(totalRate)}</td>
-                <td></td>
-              </tr>
-            </tfoot>
-          )}
+          <tfoot>
+            <tr style={{ background:"#1e3a8a" }}>
+              <td colSpan={4} style={{ padding:"10px 12px", color:"#bfdbfe", fontWeight:700, fontSize:12 }}>소 계 ({stockList.length}종목)</td>
+              <td style={{ padding:"10px 12px", color:"#e2e8f0", textAlign:"right", fontWeight:700 }}>{formatNum(listBuy)}</td>
+              <td></td>
+              <td style={{ padding:"10px 12px", color:"#e2e8f0", textAlign:"right", fontWeight:700 }}>{formatNum(listEval)}</td>
+              <td style={{ padding:"10px 12px", textAlign:"right", fontWeight:700, color: listProfit >= 0 ? "#fca5a5" : "#93c5fd" }}>{(listProfit >= 0 ? "+" : "") + formatNum(listProfit)}</td>
+              <td style={{ padding:"10px 12px", textAlign:"right", fontWeight:700, color: listRate >= 0 ? "#fca5a5" : "#93c5fd" }}>{formatRate(listRate)}</td>
+              <td></td>
+            </tr>
+          </tfoot>
         </table>
       </div>
     );
   }
 }
 
-// 계좌 모달
 function AccountModal(props) {
   var [form, setForm] = useState({
     account_no: props.account ? props.account.account_no : "",
@@ -512,13 +410,11 @@ function AccountModal(props) {
     cash: props.account ? props.account.cash : 0,
     sort_order: props.account ? props.account.sort_order : 0,
   });
-
   function set(key, val) { setForm(function(p){ return Object.assign({}, p, { [key]: val }); }); }
-
   return (
-    <div style={{ position:"fixed", inset:0, zIndex:200, background:"rgba(0,0,0,0.7)", display:"flex", alignItems:"center", justifyContent:"center" }}>
-      <div style={{ background:"#1e293b", borderRadius:20, padding:"28px 24px", width:"100%", maxWidth:380, boxShadow:"0 20px 60px rgba(0,0,0,0.5)" }}>
-        <div style={{ fontSize:16, fontWeight:800, color:"#fff", marginBottom:20 }}>{props.account ? "계좌 수정" : "계좌 추가"}</div>
+    <div style={{ position:"fixed", inset:0, zIndex:200, background:"rgba(0,0,0,0.5)", backdropFilter:"blur(4px)", display:"flex", alignItems:"center", justifyContent:"center" }}>
+      <div style={{ background:"#fff", borderRadius:20, padding:"28px 24px", width:"100%", maxWidth:380, boxShadow:"0 20px 60px rgba(0,0,0,0.2)" }}>
+        <div style={{ fontSize:16, fontWeight:800, color:"#1e293b", marginBottom:20 }}>{props.account ? "계좌 수정" : "계좌 추가"}</div>
         {[
           { label:"계좌명", key:"account_name", type:"text", placeholder:"예: 키움증권" },
           { label:"계좌번호", key:"account_no", type:"text", placeholder:"예: 1234-5678" },
@@ -527,15 +423,15 @@ function AccountModal(props) {
         ].map(function(f) {
           return (
             <div key={f.key} style={{ marginBottom:14 }}>
-              <div style={{ fontSize:12, color:"#94a3b8", marginBottom:4 }}>{f.label}</div>
+              <div style={{ fontSize:12, fontWeight:600, color:"#475569", marginBottom:4 }}>{f.label}</div>
               <input type={f.type} value={form[f.key]} placeholder={f.placeholder}
                 onChange={function(e){ set(f.key, f.type==="number" ? parseInt(e.target.value)||0 : e.target.value); }}
-                style={{ width:"100%", padding:"10px 12px", borderRadius:8, border:"1px solid #334155", background:"#0f172a", color:"#fff", fontSize:13, outline:"none", boxSizing:"border-box" }}/>
+                style={{ width:"100%", padding:"10px 12px", borderRadius:8, border:"1.5px solid #e2e8f0", background:"#fff", color:"#1e293b", fontSize:13, outline:"none", boxSizing:"border-box" }}/>
             </div>
           );
         })}
         <div style={{ display:"flex", gap:8, marginTop:20 }}>
-          <button onClick={props.onClose} style={{ flex:1, padding:"11px 0", borderRadius:10, border:"1px solid #334155", background:"transparent", color:"#94a3b8", fontWeight:600, cursor:"pointer" }}>취소</button>
+          <button onClick={props.onClose} style={{ flex:1, padding:"11px 0", borderRadius:10, border:"1.5px solid #e2e8f0", background:"#fff", color:"#64748b", fontWeight:600, cursor:"pointer" }}>취소</button>
           <button onClick={function(){ props.onSave(form); }} style={{ flex:1, padding:"11px 0", borderRadius:10, border:"none", background:"#2563eb", color:"#fff", fontWeight:700, cursor:"pointer" }}>저장</button>
         </div>
       </div>
@@ -543,7 +439,6 @@ function AccountModal(props) {
   );
 }
 
-// 종목 모달
 function StockModal(props) {
   var [form, setForm] = useState({
     account_id: props.stock ? props.stock.account_id : (props.defaultAccountId || (props.accounts[0] ? props.accounts[0].id : null)),
@@ -553,27 +448,22 @@ function StockModal(props) {
     avg_price: props.stock ? props.stock.avg_price : 0,
     current_price: props.stock ? props.stock.current_price : 0,
   });
-
   function set(key, val) { setForm(function(p){ return Object.assign({}, p, { [key]: val }); }); }
-
   var buyAmount = (form.quantity || 0) * (form.avg_price || 0);
-
   return (
-    <div style={{ position:"fixed", inset:0, zIndex:200, background:"rgba(0,0,0,0.7)", display:"flex", alignItems:"center", justifyContent:"center" }}>
-      <div style={{ background:"#1e293b", borderRadius:20, padding:"28px 24px", width:"100%", maxWidth:400, boxShadow:"0 20px 60px rgba(0,0,0,0.5)" }}>
-        <div style={{ fontSize:16, fontWeight:800, color:"#fff", marginBottom:20 }}>{props.stock ? "종목 수정" : "종목 추가"}</div>
-
+    <div style={{ position:"fixed", inset:0, zIndex:200, background:"rgba(0,0,0,0.5)", backdropFilter:"blur(4px)", display:"flex", alignItems:"center", justifyContent:"center" }}>
+      <div style={{ background:"#fff", borderRadius:20, padding:"28px 24px", width:"100%", maxWidth:400, boxShadow:"0 20px 60px rgba(0,0,0,0.2)" }}>
+        <div style={{ fontSize:16, fontWeight:800, color:"#1e293b", marginBottom:20 }}>{props.stock ? "종목 수정" : "종목 추가"}</div>
         <div style={{ marginBottom:14 }}>
-          <div style={{ fontSize:12, color:"#94a3b8", marginBottom:4 }}>계좌</div>
+          <div style={{ fontSize:12, fontWeight:600, color:"#475569", marginBottom:4 }}>계좌</div>
           <select value={form.account_id || ""}
             onChange={function(e){ set("account_id", parseInt(e.target.value)); }}
-            style={{ width:"100%", padding:"10px 12px", borderRadius:8, border:"1px solid #334155", background:"#0f172a", color:"#fff", fontSize:13, outline:"none", boxSizing:"border-box" }}>
+            style={{ width:"100%", padding:"10px 12px", borderRadius:8, border:"1.5px solid #e2e8f0", background:"#fff", color:"#1e293b", fontSize:13, outline:"none", boxSizing:"border-box" }}>
             {props.accounts.map(function(a) {
               return <option key={a.id} value={a.id}>{a.account_name} ({a.account_no})</option>;
             })}
           </select>
         </div>
-
         {[
           { label:"종목명", key:"stock_name", type:"text", placeholder:"예: 삼성전자" },
           { label:"종목코드", key:"stock_code", type:"text", placeholder:"예: 005930" },
@@ -583,20 +473,18 @@ function StockModal(props) {
         ].map(function(f) {
           return (
             <div key={f.key} style={{ marginBottom:14 }}>
-              <div style={{ fontSize:12, color:"#94a3b8", marginBottom:4 }}>{f.label}</div>
+              <div style={{ fontSize:12, fontWeight:600, color:"#475569", marginBottom:4 }}>{f.label}</div>
               <input type={f.type} value={form[f.key]} placeholder={f.placeholder}
                 onChange={function(e){ set(f.key, f.type==="number" ? parseInt(e.target.value)||0 : e.target.value); }}
-                style={{ width:"100%", padding:"10px 12px", borderRadius:8, border:"1px solid #334155", background:"#0f172a", color:"#fff", fontSize:13, outline:"none", boxSizing:"border-box" }}/>
+                style={{ width:"100%", padding:"10px 12px", borderRadius:8, border:"1.5px solid #e2e8f0", background:"#fff", color:"#1e293b", fontSize:13, outline:"none", boxSizing:"border-box" }}/>
             </div>
           );
         })}
-
-        <div style={{ background:"#0f172a", borderRadius:8, padding:"10px 12px", marginBottom:16, fontSize:12, color:"#94a3b8" }}>
-          매입금액: <b style={{ color:"#fff" }}>{Number(buyAmount).toLocaleString("ko-KR")}원</b>
+        <div style={{ background:"#f8fafc", borderRadius:8, padding:"10px 12px", marginBottom:16, fontSize:12, color:"#475569" }}>
+          매입금액: <b style={{ color:"#1e293b" }}>{Number(buyAmount).toLocaleString("ko-KR")}원</b>
         </div>
-
         <div style={{ display:"flex", gap:8 }}>
-          <button onClick={props.onClose} style={{ flex:1, padding:"11px 0", borderRadius:10, border:"1px solid #334155", background:"transparent", color:"#94a3b8", fontWeight:600, cursor:"pointer" }}>취소</button>
+          <button onClick={props.onClose} style={{ flex:1, padding:"11px 0", borderRadius:10, border:"1.5px solid #e2e8f0", background:"#fff", color:"#64748b", fontWeight:600, cursor:"pointer" }}>취소</button>
           <button onClick={function(){ props.onSave(form); }} style={{ flex:1, padding:"11px 0", borderRadius:10, border:"none", background:"#2563eb", color:"#fff", fontWeight:700, cursor:"pointer" }}>저장</button>
         </div>
       </div>
@@ -604,29 +492,28 @@ function StockModal(props) {
   );
 }
 
-// KIS API 키 모달
 function KisModal(props) {
   var [key, setKey] = useState(props.appKey || "");
   var [secret, setSecret] = useState(props.appSecret || "");
   return (
-    <div style={{ position:"fixed", inset:0, zIndex:200, background:"rgba(0,0,0,0.7)", display:"flex", alignItems:"center", justifyContent:"center" }}>
-      <div style={{ background:"#1e293b", borderRadius:20, padding:"28px 24px", width:"100%", maxWidth:400, boxShadow:"0 20px 60px rgba(0,0,0,0.5)" }}>
-        <div style={{ fontSize:16, fontWeight:800, color:"#fff", marginBottom:8 }}>한국투자증권 API 설정</div>
-        <div style={{ fontSize:12, color:"#94a3b8", marginBottom:20 }}>apiportal.koreainvestment.com 에서 발급받은 키를 입력하세요</div>
+    <div style={{ position:"fixed", inset:0, zIndex:200, background:"rgba(0,0,0,0.5)", backdropFilter:"blur(4px)", display:"flex", alignItems:"center", justifyContent:"center" }}>
+      <div style={{ background:"#fff", borderRadius:20, padding:"28px 24px", width:"100%", maxWidth:400, boxShadow:"0 20px 60px rgba(0,0,0,0.2)" }}>
+        <div style={{ fontSize:16, fontWeight:800, color:"#1e293b", marginBottom:8 }}>한국투자증권 API 설정</div>
+        <div style={{ fontSize:12, color:"#64748b", marginBottom:20 }}>apiportal.koreainvestment.com 에서 발급받은 키를 입력하세요</div>
         <div style={{ marginBottom:14 }}>
-          <div style={{ fontSize:12, color:"#94a3b8", marginBottom:4 }}>APP KEY</div>
+          <div style={{ fontSize:12, fontWeight:600, color:"#475569", marginBottom:4 }}>APP KEY</div>
           <input type="text" value={key} placeholder="APP KEY 입력"
             onChange={function(e){ setKey(e.target.value); }}
-            style={{ width:"100%", padding:"10px 12px", borderRadius:8, border:"1px solid #334155", background:"#0f172a", color:"#fff", fontSize:13, outline:"none", boxSizing:"border-box" }}/>
+            style={{ width:"100%", padding:"10px 12px", borderRadius:8, border:"1.5px solid #e2e8f0", background:"#fff", color:"#1e293b", fontSize:13, outline:"none", boxSizing:"border-box" }}/>
         </div>
         <div style={{ marginBottom:20 }}>
-          <div style={{ fontSize:12, color:"#94a3b8", marginBottom:4 }}>APP SECRET</div>
+          <div style={{ fontSize:12, fontWeight:600, color:"#475569", marginBottom:4 }}>APP SECRET</div>
           <input type="password" value={secret} placeholder="APP SECRET 입력"
             onChange={function(e){ setSecret(e.target.value); }}
-            style={{ width:"100%", padding:"10px 12px", borderRadius:8, border:"1px solid #334155", background:"#0f172a", color:"#fff", fontSize:13, outline:"none", boxSizing:"border-box" }}/>
+            style={{ width:"100%", padding:"10px 12px", borderRadius:8, border:"1.5px solid #e2e8f0", background:"#fff", color:"#1e293b", fontSize:13, outline:"none", boxSizing:"border-box" }}/>
         </div>
         <div style={{ display:"flex", gap:8 }}>
-          <button onClick={props.onClose} style={{ flex:1, padding:"11px 0", borderRadius:10, border:"1px solid #334155", background:"transparent", color:"#94a3b8", fontWeight:600, cursor:"pointer" }}>취소</button>
+          <button onClick={props.onClose} style={{ flex:1, padding:"11px 0", borderRadius:10, border:"1.5px solid #e2e8f0", background:"#fff", color:"#64748b", fontWeight:600, cursor:"pointer" }}>취소</button>
           <button onClick={function(){ props.onSave(key, secret); }} style={{ flex:1, padding:"11px 0", borderRadius:10, border:"none", background:"#16a34a", color:"#fff", fontWeight:700, cursor:"pointer" }}>저장 후 갱신</button>
         </div>
       </div>
